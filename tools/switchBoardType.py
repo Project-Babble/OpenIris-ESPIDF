@@ -2,6 +2,7 @@ import os
 import difflib
 import shutil
 import argparse
+import re
 from typing import Dict, Optional, List
 
 HEADER_COLOR = "\033[95m"
@@ -154,13 +155,19 @@ def get_base_config_path() -> str:
 
 def parse_config(config_file) -> dict:
     config = {}
-    for line in config_file:
-        line = line.strip().split("=")
-        if len(line) == 2:
-            config[line[0]] = line[1]
+    for raw_line in config_file:
+        line = raw_line.strip()
+        disabled_option = re.fullmatch(r"# (CONFIG_[A-Za-z0-9_]+) is not set", line)
+        if disabled_option:
+            # Store disabled Kconfig options under their real key so a board overlay can
+            # replace an enabled base choice (for example QUAD -> OCT PSRAM).
+            config[disabled_option.group(1)] = None
+        elif "=" in line:
+            key, value = line.split("=", 1)
+            config[key] = value
         else:
-            # lines without value are usually comments, we're safe to store empty string there
-            config[line[0]] = ""
+            # Lines without a value are section comments or blank lines. Keep them as-is.
+            config[line] = ""
     return config
 
 
@@ -184,12 +191,22 @@ def compute_diff(_parsed_base_config: dict, _parsed_board_config: dict) -> dict:
     _diff = {}
     for _key in _parsed_board_config:
         if _key not in _parsed_base_config:
-            if _parsed_board_config[_key] != "":
+            if _parsed_board_config[_key] not in ("", None):
                 _diff[_key] = f"{OKGREEN}+{ENDC} {_parsed_board_config[_key]}"
         else:
             if _parsed_board_config[_key] != _parsed_base_config[_key]:
+                old_value = (
+                    "not set"
+                    if _parsed_base_config[_key] is None
+                    else _parsed_base_config[_key]
+                )
+                new_value = (
+                    "not set"
+                    if _parsed_board_config[_key] is None
+                    else _parsed_board_config[_key]
+                )
                 _diff[_key] = (
-                    f"{OKGREEN}{_parsed_base_config[_key]}{ENDC} -> {OKBLUE}{_parsed_board_config[_key]}{ENDC}"
+                    f"{OKGREEN}{old_value}{ENDC} -> {OKBLUE}{new_value}{ENDC}"
                 )
     return _diff
 
@@ -309,7 +326,9 @@ def main():
         print(f"{WARNING}Writing changes to main config file{ENDC}")
         with open(get_main_config_path(), "w") as main_config:
             for key, value in new_board_config.items():
-                if value:
+                if value is None:
+                    main_config.write(f"# {key} is not set\n")
+                elif value:
                     main_config.write(f"{key}={value}\n")
                 else:
                     main_config.write(f"{key}\n")
