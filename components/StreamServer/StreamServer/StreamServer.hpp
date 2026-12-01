@@ -4,6 +4,7 @@
 
 #define PART_BOUNDARY "123456789000000000000987654321"
 
+#include <CameraManager.hpp>
 #include <StateManager.hpp>
 #include <WebSocketLogger.hpp>
 #include <helpers.hpp>

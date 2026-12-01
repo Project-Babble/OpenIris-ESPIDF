@@ -114,7 +114,8 @@ void ProjectConfig::setMDNSConfig(const std::string& hostname)
     this->config.mdns.save();
 }
 
-void ProjectConfig::setCameraConfig(const uint8_t vflip, const uint8_t framesize, const uint8_t href, const uint8_t quality, const uint8_t brightness)
+void ProjectConfig::setCameraConfig(const uint8_t vflip, const uint8_t framesize, const uint8_t href, const uint8_t quality, const uint8_t brightness,
+                                   const uint8_t auto_exposure)
 {
     ESP_LOGD(CONFIGURATION_TAG, "Updating camera config");
     this->config.camera.vflip = vflip;
@@ -122,6 +123,7 @@ void ProjectConfig::setCameraConfig(const uint8_t vflip, const uint8_t framesize
     this->config.camera.framesize = framesize;
     this->config.camera.quality = quality;
     this->config.camera.brightness = brightness;
+    this->config.camera.auto_exposure = auto_exposure;
     this->config.camera.save();
 
     ESP_LOGD(CONFIGURATION_TAG, "Updating Camera config");

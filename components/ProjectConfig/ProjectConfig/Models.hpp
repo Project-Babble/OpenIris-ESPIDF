@@ -133,6 +133,7 @@ struct CameraConfig_t : BaseConfigModel
     uint8_t framesize;
     uint8_t quality;
     uint8_t brightness;
+    uint8_t auto_exposure;  // 0 = fixed exposure/gain, 1 = sensor AEC/AGC (default)
 
     void load()
     {
@@ -141,6 +142,7 @@ struct CameraConfig_t : BaseConfigModel
         this->framesize = this->pref->getInt("framesize", 5);
         this->quality = this->pref->getInt("quality", 7);
         this->brightness = this->pref->getInt("brightness", 2);
+        this->auto_exposure = this->pref->getInt("auto_exposure", 1);
     };
 
     void save() const
@@ -150,14 +152,15 @@ struct CameraConfig_t : BaseConfigModel
         this->pref->putInt("framesize", this->framesize);
         this->pref->putInt("quality", this->quality);
         this->pref->putInt("brightness", this->brightness);
+        this->pref->putInt("auto_exposure", this->auto_exposure);
     };
 
     std::string toRepresentation()
     {
         return Helpers::format_string(
             "\"camera_config\": {\"vflip\": %d,\"framesize\": %d,\"href\": "
-            "%d,\"quality\": %d,\"brightness\": %d}",
-            this->vflip, this->framesize, this->href, this->quality, this->brightness);
+            "%d,\"quality\": %d,\"brightness\": %d,\"auto_exposure\": %d}",
+            this->vflip, this->framesize, this->href, this->quality, this->brightness, this->auto_exposure);
     };
 };
 

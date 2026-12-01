@@ -30,6 +30,11 @@ class CameraManager
     bool setupCamera();
     int setVFlip(int direction);
     int setHFlip(int direction);
+    int setAutoExposure(bool enable);
+    // call with every JPEG frame about to be sent, feeds the auto exposure metering
+    static void meterFrame(const uint8_t* jpeg, size_t len);
+    static void noteOversizeDrop();
+    static void autoExposureStatus(char* out, size_t outSize);
     int setVieWindow(int offsetX, int offsetY, int outputX, int outputY);
 
    private:

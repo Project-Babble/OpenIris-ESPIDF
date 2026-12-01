@@ -61,6 +61,7 @@ struct UpdateCameraConfigPayload : BasePayload
     std::optional<uint8_t> framesize;
     std::optional<uint8_t> quality;
     std::optional<uint8_t> brightness;
+    std::optional<uint8_t> auto_exposure;
     // TODO add more options here
 };
 

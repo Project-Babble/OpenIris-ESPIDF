@@ -1,4 +1,5 @@
 #include "CameraManager.hpp"
+#include "AutoExposure.hpp"
 
 const char* CAMERA_MANAGER_TAG = "[CAMERA_MANAGER]";
 
@@ -108,19 +109,12 @@ void CameraManager::setupCameraSensor()
                                     // Sunny, 2 - Cloudy, 3 - Office, 4 - Home)
 
     // controls the exposure
-    camera_sensor->set_exposure_ctrl(camera_sensor,
-                                     0);               // 0 = disable , 1 = enable
-    camera_sensor->set_aec2(camera_sensor, 0);         // 0 = disable , 1 = enable
-    camera_sensor->set_ae_level(camera_sensor, 0);     // -2 to 2
-    camera_sensor->set_aec_value(camera_sensor, 300);  // 0 to 1200
-
-    // controls the gain
-    camera_sensor->set_gain_ctrl(camera_sensor, 0);  // 0 = disable , 1 = enable
-
-    // automatic gain control gain, controls by how much the resulting image
-    // should be amplified
-    camera_sensor->set_agc_gain(camera_sensor, 2);                                 // 0 to 30
+    camera_sensor->set_ae_level(camera_sensor, 0);                                 // -2 to 2
     camera_sensor->set_gainceiling(camera_sensor, static_cast<gainceiling_t>(6));  // 0 to 6
+
+    // exposure + gain: either fixed manual values or the software auto exposure (see AutoExposure.hpp).
+    // The sensor's own AEC/AGC is off in both cases.
+    this->setAutoExposure(projectConfig->getCameraConfig().auto_exposure != 0);
 
     // black and white pixel correction, averages the white and black spots
     camera_sensor->set_bpc(camera_sensor, 1);  // 0 = disable , 1 = enable
@@ -220,6 +214,35 @@ int CameraManager::setVFlip(const int direction)
 int CameraManager::setHFlip(const int direction)
 {
     return camera_sensor->set_hmirror(camera_sensor, direction);
+}
+
+int CameraManager::setAutoExposure(const bool enable)
+{
+    if (!camera_sensor)
+        camera_sensor = esp_camera_sensor_get();
+    if (!camera_sensor)
+        return -1;
+
+    ESP_LOGI(CAMERA_MANAGER_TAG, "Auto exposure %s", enable ? "enabled" : "disabled");
+    // The sensor's own AEC/AGC is always off, we either hold fixed values or our software controller drives them.
+    AutoExposure::applyManual(camera_sensor);
+    AutoExposure::setEnabled(enable);
+    return 0;
+}
+
+void CameraManager::meterFrame(const uint8_t* jpeg, const size_t len)
+{
+    AutoExposure::submitFrame(jpeg, len);
+}
+
+void CameraManager::noteOversizeDrop()
+{
+    AutoExposure::noteOversizeDrop();
+}
+
+void CameraManager::autoExposureStatus(char* out, const size_t outSize)
+{
+    AutoExposure::statusString(out, outSize);
 }
 
 int CameraManager::setVieWindow(int offsetX, int offsetY, int outputX, int outputY)

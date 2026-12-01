@@ -120,6 +120,8 @@ static uvc_fb_t* UVCStreamHelpers::camera_fb_get_cb(void* cb_ctx)
         return nullptr;
     }
 
+    CameraManager::meterFrame(cam_fb->buf, cam_fb->len);
+
     s_fb.cam_fb_p = cam_fb;
     s_fb.uvc_fb.buf = cam_fb->buf;
     s_fb.uvc_fb.len = cam_fb->len;
@@ -131,6 +133,7 @@ static uvc_fb_t* UVCStreamHelpers::camera_fb_get_cb(void* cb_ctx)
     // Validate size fits into transfer buffer
     if (mgr && s_fb.uvc_fb.len > mgr->getUvcBufferSize())
     {
+        CameraManager::noteOversizeDrop();
         ESP_LOGE(UVC_STREAM_TAG, "Frame size %d exceeds UVC buffer size %u", (int)s_fb.uvc_fb.len, (unsigned)mgr->getUvcBufferSize());
         esp_camera_fb_return(cam_fb);
         s_fb.cam_fb_p = nullptr;

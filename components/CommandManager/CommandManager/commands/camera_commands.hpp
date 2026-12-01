@@ -11,6 +11,7 @@
 #include "DependencyRegistry.hpp"
 
 CommandResult updateCameraCommand(std::shared_ptr<DependencyRegistry> registry, const nlohmann::json& json);
+CommandResult getAutoExposureStatusCommand();
 
 #endif
 

@@ -84,7 +84,7 @@ void from_json(const nlohmann::json& j, UpdateAPWiFiPayload& payload)
 void to_json(nlohmann::json& j, const UpdateCameraConfigPayload& payload)
 {
     j = nlohmann::json{
-        {"vflip", payload.vflip}, {"href", payload.href}, {"framesize", payload.framesize}, {"quality", payload.quality}, {"brightness", payload.brightness},
+        {"vflip", payload.vflip}, {"href", payload.href}, {"framesize", payload.framesize}, {"quality", payload.quality}, {"brightness", payload.brightness}, {"auto_exposure", payload.auto_exposure},
     };
 }
 
@@ -109,5 +109,9 @@ void from_json(const nlohmann::json& j, UpdateCameraConfigPayload& payload)
     if (j.contains("brightness"))
     {
         payload.brightness = j.at("brightness").get<uint8_t>();
+    }
+    if (j.contains("auto_exposure"))
+    {
+        payload.auto_exposure = j.at("auto_exposure").get<uint8_t>();
     }
 }

@@ -26,6 +26,7 @@ std::unordered_map<std::string, CommandType> commandTypeMap = {
     {"get_led_duty_cycle", CommandType::GET_LED_DUTY_CYCLE},
     {"get_serial", CommandType::GET_SERIAL},
     {"get_led_current", CommandType::GET_LED_CURRENT},
+    {"get_ae_status", CommandType::GET_AE_STATUS},
     {"get_battery_status", CommandType::GET_BATTERY_STATUS},
     {"get_who_am_i", CommandType::GET_WHO_AM_I},
 };
@@ -80,6 +81,8 @@ std::function<CommandResult()> CommandManager::createCommand(const CommandType t
         return [this] { return getLEDDutyCycleCommand(this->registry); };
     case CommandType::GET_SERIAL:
         return [this] { return getSerialNumberCommand(this->registry); };
+    case CommandType::GET_AE_STATUS:
+        return getAutoExposureStatusCommand;
     case CommandType::GET_LED_CURRENT:
         return [this] { return getLEDCurrentCommand(this->registry); };
     case CommandType::GET_BATTERY_STATUS:

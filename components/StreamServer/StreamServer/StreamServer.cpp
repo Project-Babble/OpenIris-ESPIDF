@@ -56,6 +56,7 @@ esp_err_t StreamHelpers::stream(httpd_req_t* req)
             _timestamp.tv_usec = fb->timestamp.tv_usec;
             _jpg_buf_len = fb->len;
             _jpg_buf = fb->buf;
+            CameraManager::meterFrame(fb->buf, fb->len);
         }
         if (response == ESP_OK)
             response = httpd_resp_send_chunk(req, STREAM_BOUNDARY, strlen(STREAM_BOUNDARY));
