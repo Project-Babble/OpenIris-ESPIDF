@@ -130,7 +130,18 @@ extern "C"
 
 #define CFG_EXAMPLE_VIDEO_DISABLE_MJPEG (!FORMAT_MJPEG)
 
+// TinyUSB's streaming buffer, which also caps dwMaxPayloadTransferSize. For
+// Full Speed bulk the endpoint packet stays 64 bytes, but one UVC payload may
+// span many packets: one transfer per 8 KB payload instead of one per 64-byte
+// packet removes a per-packet interrupt/task round trip.
+#if CFG_TUD_CAM1_VIDEO_STREAMING_BULK && !CONFIG_TINYUSB_RHPORT_HS
+#define CFG_TUD_VIDEO_STREAMING_EP_BUFSIZE 8192
+// Patched TinyUSB only: give the video IN endpoint (EP3) 8 packets of TX FIFO
+// out of the controller's 1 KB instead of a single 64-byte packet.
+#define CFG_TUD_DWC2_EP_IN_FIFO_BYTES(epnum, dflt) ((epnum) == 3 ? 512 : (dflt))
+#else
 #define CFG_TUD_VIDEO_STREAMING_EP_BUFSIZE CFG_TUD_CAM1_VIDEO_STREAMING_EP_BUFSIZE
+#endif
 
 #ifdef __cplusplus
 }

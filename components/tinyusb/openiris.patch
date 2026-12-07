@@ -1,0 +1,150 @@
+--- a/src/class/video/video_device.c
++++ b/src/class/video/video_device.c
+@@ -447,8 +447,10 @@
+ 
+   uint_fast32_t interval = param->dwFrameInterval;
+   if (!interval) {
+-    if ((1 < frm->uncompressed.bFrameIntervalType) ||
+-        ((0 == frm->uncompressed.bFrameIntervalType) &&
++    uint8_t interval_type = fmt->bDescriptorSubType == VIDEO_CS_ITF_VS_FORMAT_FRAME_BASED
++        ? frm->frame_based.bFrameIntervalType : frm->uncompressed.bFrameIntervalType;
++    if ((1 < interval_type) ||
++        ((0 == interval_type) &&
+          (frm->uncompressed.dwFrameInterval[1] != frm->uncompressed.dwFrameInterval[0]))) {
+       return true;
+     }
+@@ -568,7 +570,8 @@
+       case VIDEO_REQUEST_GET_MAX:
+         {
+           uint_fast32_t min_interval, max_interval;
+-          uint_fast8_t num_intervals = frm->uncompressed.bFrameIntervalType;
++          uint_fast8_t num_intervals = fmt->bDescriptorSubType == VIDEO_CS_ITF_VS_FORMAT_FRAME_BASED
++              ? frm->frame_based.bFrameIntervalType : frm->uncompressed.bFrameIntervalType;
+           max_interval = num_intervals ? frm->uncompressed.dwFrameInterval[num_intervals - 1]: frm->uncompressed.dwFrameInterval[1];
+           min_interval = frm->uncompressed.dwFrameInterval[0];
+           interval = max_interval;
+@@ -578,7 +581,8 @@
+       case VIDEO_REQUEST_GET_MIN:
+         {
+           uint_fast32_t min_interval, max_interval;
+-          uint_fast8_t num_intervals = frm->uncompressed.bFrameIntervalType;
++          uint_fast8_t num_intervals = fmt->bDescriptorSubType == VIDEO_CS_ITF_VS_FORMAT_FRAME_BASED
++              ? frm->frame_based.bFrameIntervalType : frm->uncompressed.bFrameIntervalType;
+           max_interval = num_intervals ? frm->uncompressed.dwFrameInterval[num_intervals - 1]: frm->uncompressed.dwFrameInterval[1];
+           min_interval = frm->uncompressed.dwFrameInterval[0];
+           interval = min_interval;
+@@ -586,12 +590,14 @@
+         }
+         break;
+       case VIDEO_REQUEST_GET_DEF:
+-        interval = frm->uncompressed.dwDefaultFrameInterval;
++        interval = fmt->bDescriptorSubType == VIDEO_CS_ITF_VS_FORMAT_FRAME_BASED
++            ? frm->frame_based.dwDefaultFrameInterval : frm->uncompressed.dwDefaultFrameInterval;
+         interval_ms = interval / 10000;
+         break;
+       case VIDEO_REQUEST_GET_RES:
+         {
+-          uint_fast8_t num_intervals = frm->uncompressed.bFrameIntervalType;
++          uint_fast8_t num_intervals = fmt->bDescriptorSubType == VIDEO_CS_ITF_VS_FORMAT_FRAME_BASED
++              ? frm->frame_based.bFrameIntervalType : frm->uncompressed.bFrameIntervalType;
+           if (num_intervals) {
+             interval = 0;
+           } else {
+@@ -1264,6 +1270,22 @@
+ bool videod_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_request_t const * request)
+ {
+   int err;
++  // UVC bulk streams stop on CLEAR_FEATURE(ENDPOINT_HALT). Discard a
++  // pending IN transfer before the host can negotiate a fresh stream.
++  if (request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_ENDPOINT &&
++      request->bmRequestType_bit.type == TUSB_REQ_TYPE_STANDARD &&
++      request->bRequest == TUSB_REQ_CLEAR_FEATURE && request->wValue == TUSB_REQ_FEATURE_EDPT_HALT) {
++    for (unsigned i = 0; i < CFG_TUD_VIDEO_STREAMING; i++) {
++      videod_streaming_interface_t *stm = &_videod_streaming_itf[i];
++      if (!stm->desc.ep[0]) continue;
++      const uint8_t *desc = _videod_itf[stm->index_vc].beg + stm->desc.ep[0];
++      const tusb_desc_endpoint_t *ep = (const tusb_desc_endpoint_t *)desc;
++      if (ep->bEndpointAddress != request->wIndex || ep->bmAttributes.xfer != TUSB_XFER_BULK) continue;
++      stm->state = VS_STATE_PROBING;
++      return _open_vs_itf(rhport, stm, 0);
++    }
++    return false;
++  }
+   TU_VERIFY(request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE);
+   uint_fast8_t itfnum = tu_u16_low(request->wIndex);
+   /* Identify which control interface to use */
+@@ -1316,6 +1338,7 @@
+   }
+ 
+   TU_ASSERT(itf < CFG_TUD_VIDEO_STREAMING);
++  if (!stm->buffer || stm->state == VS_STATE_PROBING) return true;
+   if (stm->offset < stm->bufsize) {
+     /* Claim the endpoint */
+     TU_VERIFY( usbd_edpt_claim(rhport, ep_addr), 0);
+--- a/src/portable/synopsys/dwc2/dcd_dwc2.c
++++ b/src/portable/synopsys/dwc2/dcd_dwc2.c
+@@ -85,6 +85,7 @@
+   uint8_t * buffer;
+   tu_fifo_t * ff;
+   uint16_t total_len;
++  uint16_t fifo_remaining;  // IN bytes still to enqueue for the scheduled transfer
+   uint16_t max_size;
+   uint8_t interval;
+ } xfer_ctl_t;
+@@ -239,6 +240,7 @@
+     dwc2_epin_t* epin = dwc2->epin;
+ 
+     // A full IN transfer (multiple packets, possibly) triggers XFRC.
++    XFER_CTL_BASE(epnum, dir)->fifo_remaining = total_bytes;
+     epin[epnum].dieptsiz = (num_packets << DIEPTSIZ_PKTCNT_Pos) |
+                            ((total_bytes << DIEPTSIZ_XFRSIZ_Pos) & DIEPTSIZ_XFRSIZ_Msk);
+ 
+@@ -705,7 +707,14 @@
+   xfer->max_size = tu_edpt_packet_size(desc_edpt);
+   xfer->interval = desc_edpt->bInterval;
+ 
+-  uint16_t const fifo_size = tu_div_ceil(xfer->max_size, 4);
++  uint16_t fifo_size = tu_div_ceil(xfer->max_size, 4);
++#ifdef CFG_TUD_DWC2_EP_IN_FIFO_BYTES
++  // ESP32S3_JPEGLS patch: let the config give chosen IN endpoints a TX FIFO
++  // deeper than one packet, so bulk IN streams aren't NAKed between packets.
++  if (dir == TUSB_DIR_IN) {
++    fifo_size = tu_div_ceil(CFG_TUD_DWC2_EP_IN_FIFO_BYTES(epnum, 4 * fifo_size), 4);
++  }
++#endif
+ 
+   if(dir == TUSB_DIR_OUT)
+   {
+@@ -1249,15 +1258,11 @@
+         // - 64 bytes or
+         // - Half of TX FIFO size (configured by DIEPTXF)
+ 
+-        uint16_t remaining_packets = (epin[n].dieptsiz & DIEPTSIZ_PKTCNT_Msk) >> DIEPTSIZ_PKTCNT_Pos;
+-
+-        // Process every single packet (only whole packets can be written to fifo)
+-        for ( uint16_t i = 0; i < remaining_packets; i++ )
++        // With a multi-packet TX FIFO, bus progress and FIFO writes are
++        // independent. Track bytes queued in software, including the tail.
++        while (xfer->fifo_remaining)
+         {
+-          uint16_t const remaining_bytes = (epin[n].dieptsiz & DIEPTSIZ_XFRSIZ_Msk) >> DIEPTSIZ_XFRSIZ_Pos;
+-
+-          // Packet can not be larger than ep max size
+-          uint16_t const packet_size = tu_min16(remaining_bytes, xfer->max_size);
++          uint16_t const packet_size = tu_min16(xfer->fifo_remaining, xfer->max_size);
+ 
+           // It's only possible to write full packets into FIFO. Therefore DTXFSTS register of current
+           // EP has to be checked if the buffer can take another WHOLE packet
+@@ -1276,10 +1281,11 @@
+             // Increment pointer to xfer data
+             xfer->buffer += packet_size;
+           }
++          xfer->fifo_remaining -= packet_size;
+         }
+ 
+         // Turn off TXFE if all bytes are written.
+-        if ( ((epin[n].dieptsiz & DIEPTSIZ_XFRSIZ_Msk) >> DIEPTSIZ_XFRSIZ_Pos) == 0 )
++        if (!xfer->fifo_remaining)
+         {
+           dwc2->diepempmsk &= ~(1 << n);
+         }

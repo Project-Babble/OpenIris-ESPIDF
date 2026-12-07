@@ -32,6 +32,7 @@ typedef struct
     uvc_device_config_t user_config[UVC_CAM_NUM];
     TaskHandle_t uvc_task_hdl[UVC_CAM_NUM];
     uint32_t interval_ms[UVC_CAM_NUM];
+    uint32_t payload_size[UVC_CAM_NUM];  // negotiated dwMaxPayloadTransferSize
 } uvc_device_t;
 
 static uvc_device_t s_uvc_device;
@@ -112,6 +113,7 @@ static void video_task(void *arg)
             already_start = 0;
             frame_num = 0;
             tx_busy = 0;
+            ulTaskNotifyTake(pdTRUE, 0);  // drop a stale completion from a cancelled stream
             vTaskDelay(1);
             continue;
         }
@@ -153,17 +155,37 @@ static void video_task(void *arg)
             continue;
         }
 
-        if (pic->len > uvc_buffer_size)
+        // A bulk payload ends with a short packet or by reaching the negotiated
+        // payload size. TinyUSB sends no zero-length packet, so a frame whose
+        // last payload is a shorter exact multiple of the packet size would run
+        // into the next frame on the host. Pad such frames by one zero byte.
+        size_t send_len = pic->len;
+        const uint32_t payload = s_uvc_device.payload_size[0];
+        const uint32_t hdr_len = 2;  // TinyUSB payload header
+        if (payload > CFG_TUD_CAM1_VIDEO_STREAMING_EP_BUFSIZE)
+        {
+            const uint32_t last = send_len % (payload - hdr_len);
+            if (last != 0 && (last + hdr_len) % CFG_TUD_CAM1_VIDEO_STREAMING_EP_BUFSIZE == 0)
+            {
+                send_len++;
+            }
+        }
+
+        if (send_len > uvc_buffer_size)
         {
             ESP_LOGW(TAG, "frame size is too big, dropping frame");
             s_uvc_device.user_config[0].fb_return_cb(pic, s_uvc_device.user_config[0].cb_ctx);
             continue;
         }
-        frame_len = pic->len;
-        memcpy(uvc_buffer, pic->buf, frame_len);
+        frame_len = send_len;
+        memcpy(uvc_buffer, pic->buf, pic->len);
+        if (send_len > pic->len)
+        {
+            uvc_buffer[pic->len] = 0;
+        }
         s_uvc_device.user_config[0].fb_return_cb(pic, s_uvc_device.user_config[0].cb_ctx);
-        tx_busy = 1;
-        tud_video_n_frame_xfer(0, 0, (void *)uvc_buffer, frame_len);
+        // Only wait for a completion if the transfer was actually queued.
+        tx_busy = tud_video_n_frame_xfer(0, 0, (void *)uvc_buffer, frame_len);
         ESP_LOGD(TAG, "frame %" PRIu32 " transfer start, size %" PRIu32, frame_num, frame_len);
     }
 }
@@ -188,6 +210,7 @@ int tud_video_commit_cb(uint_fast8_t ctl_idx, uint_fast8_t stm_idx,
         return VIDEO_ERROR_OUT_OF_RANGE;
     }
     s_uvc_device.interval_ms[ctl_idx] = parameters->dwFrameInterval / 10000;
+    s_uvc_device.payload_size[ctl_idx] = parameters->dwMaxPayloadTransferSize;
     int frame_index = parameters->bFrameIndex - 1;
     esp_err_t ret = s_uvc_device.user_config[ctl_idx].start_cb(s_uvc_device.format[ctl_idx], UVC_FRAMES_INFO[ctl_idx][frame_index].width,
                                                                UVC_FRAMES_INFO[ctl_idx][frame_index].height, UVC_FRAMES_INFO[ctl_idx][frame_index].rate, s_uvc_device.user_config[ctl_idx].cb_ctx);

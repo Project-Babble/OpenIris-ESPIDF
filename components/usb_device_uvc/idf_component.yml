@@ -1,8 +1,8 @@
 dependencies:
   cmake_utilities:
     version: "*"
-  espressif/tinyusb:
-    version: "=0.15.0~10"
+  # TinyUSB is not taken from the component registry: a patched copy of
+  # espressif/tinyusb 0.15.0~10 lives in components/tinyusb (see PATCHES.md there).
   idf:
     version: ">=5.0"
 description: USB Device UVC, Streaming Video to Host

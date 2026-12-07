@@ -21,7 +21,7 @@ SDKCONFIG_DEFAULTS_FILENAME = "sdkconfig.base_defaults"
 # but with those, unless we roll our own somehow, we're out of luck.
 # So, to make things simpler, when selecting for which board to build, we're gonna reconfigure the components
 # on the fly.
-PLATFORM_SPECIFIC_COMPONENTS = {"esp32s3": ["usb_device_uvc"]}
+PLATFORM_SPECIFIC_COMPONENTS = {"esp32s3": ["usb_device_uvc", "tinyusb"]}
 PLATFORM_SPECIFIC_COMPONENTS_DIRS = {"esp32s3": "esp32s3"}
 
 
