@@ -26,6 +26,26 @@ menu "OpenIris: General Configuration"
             an error and fall back to Wi‑Fi (if wireless is enabled). Combine with
             START_IN_UVC_MODE only when the hardware supports UVC.
 
+    config UVC_RICE_ENCODER
+        bool "Stream GCF1 Rice-compressed grayscale over UVC"
+        depends on GENERAL_INCLUDE_UVC_MODE
+        default n
+        help
+            In UVC mode capture 8-bit grayscale instead of JPEG and send each frame as
+            a self-contained GCF1 Rice frame (median edge predictor). The frames are
+            carried in the existing UVC MJPEG format slot, so the USB descriptors are
+            unchanged; the host must read the raw frame bytes (they start with the
+            "GCF1" magic) and decode them with a GCF1 decoder. Wi-Fi mode keeps JPEG.
+
+    config UVC_RICE_SHIFT
+        int "GCF1 Rice low bits dropped (0 = lossless)"
+        depends on UVC_RICE_ENCODER
+        range 0 2
+        default 1
+        help
+            Number of low bits dropped from each pixel before encoding.
+            0 is lossless, 1 gives a maximum error of 1, 2 gives a maximum error of 2.
+
     config GENERAL_STARTUP_DELAY
         int "Setup grace period (s)"
         default 20

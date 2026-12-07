@@ -1,0 +1,7 @@
+if(ESP_PLATFORM)
+    idf_component_register(SRCS "rice_encoder.c" INCLUDE_DIRS "include")
+else()
+    add_library(rice_encoder STATIC rice_encoder.c)
+    target_include_directories(rice_encoder PUBLIC include)
+    set_target_properties(rice_encoder PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()

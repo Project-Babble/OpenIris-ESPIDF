@@ -5,6 +5,7 @@ set (
   StateManager
   CameraManager
   Helpers
+  rice_encoder
 )
 
 if ("$ENV{IDF_TARGET}" STREQUAL "esp32s3")

@@ -83,6 +83,26 @@ void CameraManager::setupCameraPinout()
         .fb_location = CAMERA_FB_IN_DRAM,
         .grab_mode = CAMERA_GRAB_WHEN_EMPTY,  // was CAMERA_GRAB_LATEST; new mode reduces frame skips at cost of minor latency
     };
+
+#if CONFIG_UVC_RICE_ENCODER
+    // The GCF1 Rice encoder consumes raw 8-bit grayscale, so in UVC mode capture
+    // GRAYSCALE instead of JPEG. Wi-Fi / setup modes keep streaming JPEG.
+    if (projectConfig->getDeviceMode() == StreamingMode::UVC)
+    {
+        ESP_LOGI(CAMERA_MANAGER_TAG, "UVC Rice mode: capturing 8-bit grayscale");
+        config.pixel_format = PIXFORMAT_GRAYSCALE;
+        // The core-1 encoder pulls frames continuously, so hand it the newest one.
+        config.grab_mode = CAMERA_GRAB_LATEST;
+        // On the S3 XCLK is 160 MHz / N, so the board's 23 MHz request really runs at 26.67 MHz.
+        // Use an exact 20 MHz (within the OV2640's 24 MHz typical) with CLKRC=0x82 set in
+        // setupCameraSensor(): 20 MHz x 2/3 gives the same 13.3 MHz sensor clock as before.
+        config.xclk_freq_hz = 20000000;
+        if (esp_psram_is_initialized())
+        {
+            config.fb_location = CAMERA_FB_IN_PSRAM;
+        }
+    }
+#endif
 }
 
 void CameraManager::setupCameraSensor()
@@ -143,6 +163,17 @@ void CameraManager::setupCameraSensor()
 
     // it gets overriden somewhere somehow
     camera_sensor->set_framesize(camera_sensor, FRAMESIZE_240X240);
+
+#if CONFIG_UVC_RICE_ENCODER
+    // OV2640 CLKRC (sensor bank, 0x100 selects it in set_reg): bit 7 doubles XCLK,
+    // bits 5:0 divide it by (n + 1). 0x82 at 20 MHz XCLK gives ~33 fps raw grayscale at 240x240.
+    if (camera_sensor->pixformat == PIXFORMAT_GRAYSCALE && camera_sensor->id.PID == OV2640_PID)
+    {
+        camera_sensor->set_reg(camera_sensor, 0x111, 0xFF, 0x82);
+        vTaskDelay(pdMS_TO_TICKS(300));  // let the sensor settle
+        ESP_LOGI(CAMERA_MANAGER_TAG, "OV2640 CLKRC set to 0x82 (XCLK %d Hz)", config.xclk_freq_hz);
+    }
+#endif
     ESP_LOGI(CAMERA_MANAGER_TAG, "Setting up camera sensor done");
 }
 
@@ -208,6 +239,11 @@ int CameraManager::setCameraResolution(const framesize_t frameSize)
     if (camera_sensor->pixformat == PIXFORMAT_JPEG)
     {
         return camera_sensor->set_framesize(camera_sensor, frameSize);
+    }
+    // Raw formats size their frame buffers at init, so only the configured size is valid.
+    if (frameSize == config.frame_size)
+    {
+        return 0;
     }
     return -1;
 }

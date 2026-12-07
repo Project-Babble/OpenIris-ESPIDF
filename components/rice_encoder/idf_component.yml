@@ -1,0 +1,2 @@
+version: "1.0.0"
+description: "Allocation-free GCF1 Rice encoder for 8-bit grayscale images"

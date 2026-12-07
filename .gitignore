@@ -99,3 +99,5 @@ tests/.env
 .history
 .ionide
 *\__pycache__
+/build-docker
+/build-bench
